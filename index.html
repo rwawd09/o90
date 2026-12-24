@@ -306,7 +306,10 @@ nav a.on i{background:var(--ok-bg);color:var(--ok)}
         <h3><i class="ti ti-speakerphone" aria-hidden="true"></i><span id="adFormTitle">إضافة إعلان</span></h3>
         <label for="aTitle">العنوان</label><input id="aTitle" maxlength="100" required>
         <label for="aText">النص (اختياري)</label><textarea id="aText" rows="2" maxlength="300"></textarea>
-        <label for="aImage">رابط صورة البنر (https، اختياري)</label><input id="aImage" dir="ltr" inputmode="url" placeholder="https://">
+        <label for="aFile">صورة الإعلان من الهاتف (اختياري)</label><input id="aFile" type="file" accept="image/*">
+        <div class="promo"><img id="aPreview" alt="معاينة الصورة" hidden></div>
+        <button class="btn ghost" type="button" id="aClear" hidden><i class="ti ti-trash" aria-hidden="true"></i>إزالة الصورة</button>
+        <label for="aImage">أو رابط صورة (https)</label><input id="aImage" dir="ltr" inputmode="url" placeholder="https://">
         <label for="aLink">رابط الإعلان (https)</label><input id="aLink" dir="ltr" inputmode="url" placeholder="https://" required>
         <label for="aOrder">الترتيب</label><input id="aOrder" inputmode="numeric" value="0">
         <label class="check"><input type="checkbox" id="aActive" checked>إظهار الإعلان</label>
@@ -914,11 +917,45 @@ function trackClick(id){
   store.set("clicks", clicks);
   if (fb?.analytics) fb.logEvent(fb.analytics, "ad_click", {ad_id: id});
 }
+// صورة الإعلان المختارة من الهاتف تُحفظ مصغّرة داخل الإعلان نفسه
+const imageSrc = v => /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(v) ? v : httpsUrl(v);
+let pickedImage = "";
+function setPicked(data){
+  pickedImage = data;
+  $("aPreview").hidden = $("aClear").hidden = !data;
+  if (data) $("aPreview").src = data; else { $("aPreview").removeAttribute("src"); $("aFile").value = ""; }
+}
+async function shrinkImage(file){
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    for (let width = Math.min(1000, img.width); width >= 100; width = Math.round(width * 0.75)){
+      const c = document.createElement("canvas");
+      c.width = width; c.height = Math.max(1, Math.round(img.height * width / img.width));
+      const g = c.getContext("2d");
+      g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(img, 0, 0, c.width, c.height);
+      const data = c.toDataURL("image/jpeg", 0.75);
+      if (data.length < 200000) return data;
+    }
+    throw new Error("too large");
+  } finally { URL.revokeObjectURL(url); }
+}
+$("aFile").addEventListener("change", async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try { setPicked(await shrinkImage(file)); $("aImage").value = ""; }
+  catch { setPicked(""); setMsg("adminMsg", "تعذّرت قراءة الصورة، جرّب صورة أخرى.", "bad"); }
+});
+$("aClear").addEventListener("click", () => setPicked(""));
+
 const sortedAds = () => [...state.ads].sort((a, b) => (a.order || 0) - (b.order || 0));
 function adCards(){
   return sortedAds().filter(a => a.active !== false).map(ad => {
     const card = el("article", {className: "card promo"});
-    const image = httpsUrl(ad.imageUrl || ad.image || "");
+    const image = imageSrc(ad.imageUrl || ad.image || "");
     const link = httpsUrl(ad.link || ad.url || "");
     if (image){
       const img = el("img", {src: image, alt: ad.title || "إعلان", loading: "lazy", referrerPolicy: "no-referrer"});
@@ -1156,6 +1193,7 @@ function refreshRegionSelect(){ fillSelect($("rRegion"), regionRows(true).map(r 
 function resetAdForm(){
   state.editingAd = null;
   $("adForm").reset();
+  setPicked("");
   $("adFormTitle").textContent = "إضافة إعلان";
 }
 function editAd(ad){
@@ -1163,7 +1201,9 @@ function editAd(ad){
   $("adFormTitle").textContent = "تعديل إعلان";
   $("aTitle").value = ad.title || "";
   $("aText").value = ad.text || "";
-  $("aImage").value = ad.imageUrl || ad.image || "";
+  const saved = ad.imageUrl || ad.image || "";
+  setPicked(saved.startsWith("data:") ? saved : "");
+  $("aImage").value = saved.startsWith("data:") ? "" : saved;
   $("aLink").value = ad.link || ad.url || "";
   $("aOrder").value = ad.order || 0;
   $("aActive").checked = ad.active !== false;
@@ -1252,7 +1292,7 @@ $("adForm").addEventListener("submit", async e => {
   e.preventDefault();
   const link = httpsUrl($("aLink").value);
   const rawImage = $("aImage").value.trim();
-  const image = rawImage ? httpsUrl(rawImage) : "";
+  const image = rawImage ? httpsUrl(rawImage) : pickedImage;
   if (!$("aTitle").value.trim()) return setMsg("adminMsg", "أدخل عنوان الإعلان.", "bad");
   if (!link) return setMsg("adminMsg", "رابط الإعلان يجب أن يبدأ بـ https://", "bad");
   if (image === null) return setMsg("adminMsg", "رابط الصورة يجب أن يبدأ بـ https://", "bad");
