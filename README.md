@@ -12,8 +12,8 @@
 
 ## النشر على GitHub Pages مع الأسعار التلقائية
 1. ارفع كل الملفات، ومنها مجلد `.github` المخفي (الملف `.github/workflows/rates.yml`).
-2. سجّل في https://sypnow.com/en/developers/signup وانسخ المفتاح. راجع أولاً أي خطة تسمح بتطبيق فيه إعلانات.
-3. Settings ← Secrets and variables ← Actions ← New repository secret، الاسم `SYPNOW_API_KEY`.
+2. سجّل في https://api-v2.sp-today.com/api-dashboard/signup وانسخ المفتاح. راجع أولاً أي خطة تسمح بتطبيق فيه إعلانات.
+3. Settings ← Secrets and variables ← Actions ← New repository secret، الاسم `SPTODAY_API_KEY`.
 4. Settings ← Pages ← Source ← **GitHub Actions**.
 5. تبويب Actions ← rates-and-deploy ← Run workflow. بعدها تعمل المهمة كل ساعة تقريباً.
 6. في Firebase Console: Authentication ← Settings ← Authorized domains، أضف `USERNAME.github.io`.

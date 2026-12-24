@@ -23,7 +23,7 @@ jobs:
         continue-on-error: true
         id: fetch
         env:
-          SYPNOW_API_KEY: ${{ secrets.SYPNOW_API_KEY }}
+          SPTODAY_API_KEY: ${{ secrets.SPTODAY_API_KEY }}
         run: python3 scripts/update_rates.py
       - name: Save rates
         if: steps.fetch.outcome == 'success'
