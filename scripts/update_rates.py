@@ -94,6 +94,22 @@ def add_history(history, rates, stamp):
         del h[:-200]
     return history
 
+def market_open(payload):
+    """حالة السوق كما ترسلها الواجهة، أو None إن لم ترسلها (لا نخمّنها)"""
+    words = {"open": True, "opened": True, "closed": False, "close": False}
+    for row in walk(payload):
+        for name, value in row.items():
+            n = re.sub("[^a-z]", "", str(name).lower())
+            if n == "market" and isinstance(value, dict):
+                value = next((value[k] for k in ("open", "isOpen", "is_open", "status") if k in value), None)
+            elif n not in ("market", "marketopen", "ismarketopen", "marketisopen", "marketstatus"):
+                continue
+            if isinstance(value, bool):
+                return value
+            if str(value).lower() in words:
+                return words[str(value).lower()]
+    return None
+
 def merge(old, cities, stamp):
     main_rates = cities["damascus"]
     history = add_history(old.get("history", {}), main_rates, stamp)
@@ -119,7 +135,16 @@ def main():
     except (OSError, ValueError):
         old = {}
     with open(OUT, "w", encoding="utf-8") as f:
-        json.dump(merge(old, cities, stamp), f, ensure_ascii=False)
+        data = merge(old, cities, stamp)
+        data["checkedAt"] = int(time.time() * 1000)
+        is_open = market_open(payload)
+        if is_open is not None:
+            data["marketOpen"] = is_open
+        json.dump(data, f, ensure_ascii=False)
+    print("حالة السوق:", {True: "مفتوح", False: "مغلق", None: "لم ترسلها الواجهة"}[is_open])
+    if is_open is None:
+        names = sorted({str(k) for row in walk(payload) for k in row})
+        print("أسماء الحقول في الرد:", ", ".join(names))
     print("المحافظات المجلوبة:", ", ".join(sorted(cities)))
     if UNKNOWN:
         print("مدن غير معروفة في التطبيق:", ", ".join(sorted(UNKNOWN)))
