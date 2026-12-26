@@ -32,7 +32,7 @@ jobs:
         working-directory: build
         run: |
           npm init -y
-          npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/app@7 @capacitor/assets@3
+          npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/app@7 @capacitor/assets@3 @capacitor/local-notifications@7 @capacitor/haptics@7
           npx cap init "أفق" com.ofoq.app --web-dir=www
           npx cap add android
           npx capacitor-assets generate --android

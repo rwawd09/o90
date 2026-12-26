@@ -532,12 +532,27 @@ function freshAuto(){
   const a = state.auto;
   return a && a.rates && Date.now() - a.updatedAt < AUTO_MAX_AGE ? a : null;
 }
+/* ========== إشعار تغيّر الأسعار مع الاهتزاز ========== */
+const plugins = window.Capacitor?.Plugins || {};
+plugins.LocalNotifications?.requestPermissions().catch(() => {});
+function changedRates(before, after){
+  return Object.keys(after || {}).filter(c => before?.[c] && (before[c].buy !== after[c].buy || before[c].sell !== after[c].sell));
+}
+function notifyChange(before, after){
+  const list = changedRates(before, after);
+  if (!list.length) return;
+  const body = list.slice(0, 3).map(c => `${NAMES[c] || c}: ${fmt(after[c].buy)} / ${fmt(after[c].sell)}`).join(" · ");
+  if (plugins.Haptics) plugins.Haptics.vibrate({duration: 600}).catch(() => {});
+  else navigator.vibrate?.([300, 150, 300]);
+  plugins.LocalNotifications?.schedule({notifications: [{id: 1001, title: "تغيّرت أسعار دمشق", body}]}).catch(() => {});
+}
 async function loadAuto(){
   try {
     const res = await fetch("rates-syp.json?t=" + Date.now(), {cache: "no-store"});
     if (!res.ok) return;
     const data = await res.json();
     if (!data?.rates || !data.updatedAt) return;
+    notifyChange(state.auto?.rates, data.rates);
     state.auto = data; store.set("auto", data);
     checkAlerts(); renderAll();
   } catch { /* دون إنترنت: تبقى النسخة المحفوظة */ }
@@ -1442,7 +1457,8 @@ route();
 setupPwa();
 startFirebase();
 loadAuto();
-setInterval(loadAuto, 10 * 60 * 1000);
+setInterval(loadAuto, 5 * 60 * 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) loadAuto(); });
 </script>
 </body>
 </html>
