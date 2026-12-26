@@ -535,6 +535,67 @@ function freshAuto(){
 /* ========== إشعار تغيّر الأسعار مع الاهتزاز ========== */
 const plugins = window.Capacitor?.Plugins || {};
 plugins.LocalNotifications?.requestPermissions().catch(() => {});
+
+/* ========== مراقب اتصالات الأسعار ========== */
+// يراقب طلبات الأسعار التي يجريها التطبيق نفسه، ويسجل وقت الطلب ونتيجته.
+// لا يلتقط كلمات المرور أو محتوى الطلبات، ولا يتصل بمصدر خارجي إضافي.
+const rateMonitor = {lastRequest: null, lastSuccess: null, requests: [], changes: [], ...store.get("rateMonitor", {})};
+function isRateRequest(url){ return /rates-syp\.json|sp-today|currency|exchange.?rate/i.test(String(url || "")); }
+function noteRateRequest(url, status, ok){
+  if (!isRateRequest(url)) return;
+  rateMonitor.lastRequest = Date.now();
+  rateMonitor.requests = [{t: rateMonitor.lastRequest, url: String(url).slice(0, 220), status: status || 0, ok: !!ok}, ...rateMonitor.requests].slice(0, 30);
+  store.set("rateMonitor", rateMonitor);
+}
+if (!window.__ofoqFetchMonitored){
+  window.__ofoqFetchMonitored = true;
+  const originalFetch = window.fetch.bind(window);
+  window.fetch = async (...args) => {
+    const url = typeof args[0] === "string" ? args[0] : args[0]?.url;
+    try { const response = await originalFetch(...args); noteRateRequest(url, response.status, response.ok); return response; }
+    catch (error) { noteRateRequest(url, 0, false); throw error; }
+  };
+  const originalOpen = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function(method, url, ...rest){ this.__ofoqRateUrl = url; return originalOpen.call(this, method, url, ...rest); };
+  const originalSend = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.send = function(...args){
+    if (isRateRequest(this.__ofoqRateUrl)) this.addEventListener("loadend", () => noteRateRequest(this.__ofoqRateUrl, this.status, this.status >= 200 && this.status < 300), {once:true});
+    return originalSend.apply(this, args);
+  };
+}
+function trackRateSnapshot(data){
+  const previous = rateMonitor.snapshot || {};
+  const regions = {damascus: data.rates || {}, ...(data.cities || {})};
+  const changes = [];
+  for (const [region, rates] of Object.entries(regions)){
+    const oldRates = previous[region] || {};
+    const history = region === "damascus" ? (data.history ||= {}) : ((data.cityHistory ||= {})[region] ||= {});
+    for (const [cur, pair] of Object.entries(rates || {})){
+      if (!pair || !(pair.buy > 0) || !(pair.sell > 0)) continue;
+      const h = history[cur] ||= [];
+      const old = oldRates[cur];
+      if (old && (old.buy !== pair.buy || old.sell !== pair.sell)){
+        h.push({t: Date.now(), b: pair.buy, s: pair.sell});
+        changes.push({region, cur, buy: pair.buy, sell: pair.sell, before: old.sell});
+      } else if (!h.length) h.push({t: data.updatedAt || Date.now(), b: pair.buy, s: pair.sell});
+      history[cur] = h.slice(-200);
+    }
+  }
+  rateMonitor.snapshot = regions;
+  if (changes.length){
+    rateMonitor.lastSuccess = Date.now();
+    rateMonitor.changes = [...changes.map(x => ({...x, t: Date.now()})), ...rateMonitor.changes].slice(0, 100);
+  }
+  store.set("rateMonitor", rateMonitor);
+  return changes;
+}
+function notifyMonitoredChanges(changes){
+  if (!changes.length) return;
+  const labels = changes.slice(0, 4).map(x => `${NAMES[x.cur] || x.cur} (${x.region})`).join("، ");
+  if (plugins.Haptics) plugins.Haptics.vibrate({duration: 400}).catch(() => {});
+  else navigator.vibrate?.([250, 100, 250]);
+  plugins.LocalNotifications?.schedule({notifications: [{id: 2001, title: "رصد تغيّر أسعار العملات", body: labels + (changes.length > 4 ? ` و${changes.length - 4} تغيّرات أخرى` : "")}]}).catch(() => {});
+}
 function changedRates(before, after){
   return Object.keys(after || {}).filter(c => before?.[c] && (before[c].buy !== after[c].buy || before[c].sell !== after[c].sell));
 }
@@ -552,7 +613,11 @@ async function loadAuto(){
     if (!res.ok) return;
     const data = await res.json();
     if (!data?.rates || !data.updatedAt) return;
+    const monitoredChanges = trackRateSnapshot(data);
+    notifyMonitoredChanges(monitoredChanges);
     notifyChange(state.auto?.rates, data.rates);
+    rateMonitor.lastSuccess = Date.now();
+    store.set("rateMonitor", rateMonitor);
     state.auto = data; store.set("auto", data);
     checkAlerts(); renderAll();
   } catch { /* دون إنترنت: تبقى النسخة المحفوظة */ }
@@ -1457,7 +1522,7 @@ route();
 setupPwa();
 startFirebase();
 loadAuto();
-setInterval(loadAuto, 5 * 60 * 1000);
+setInterval(loadAuto, 60 * 1000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) loadAuto(); });
 </script>
 </body>
