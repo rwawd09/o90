@@ -609,12 +609,19 @@ function flag(cur){
   box.append(img);
   return box;
 }
-// حالة السوق من الليرة اليوم؛ تُخفى إن لم تُرسَل أو مضى على جلبها أكثر من 3 ساعات
-function marketBadge(){
-  const a = state.auto;
-  if (typeof a?.marketOpen !== "boolean" || !(Date.now() - a.checkedAt < 3 * 3600e3)) return null;
-  return el("span", {className: "market " + (a.marketOpen ? "open" : "closed"), textContent: a.marketOpen ? "السوق مفتوح" : "السوق مغلق"});
+// حالة السوق حسب أوقات ثابتة بتوقيت دمشق: من 9 صباحاً حتى 5 مساءً
+const MARKET_OPEN = 9, MARKET_CLOSE = 17;
+function marketIsOpen(now = new Date()){
+  const hour = Number(new Intl.DateTimeFormat("en-US", {timeZone: "Asia/Damascus", hour: "2-digit", hourCycle: "h23"}).format(now));
+  return hour >= MARKET_OPEN && hour < MARKET_CLOSE;
 }
+function marketBadge(){
+  const open = marketIsOpen();
+  return el("span", {className: "market " + (open ? "open" : "closed"), textContent: open ? "السوق مفتوح" : "السوق مغلق"});
+}
+// تحديث الحالة عند تغيّرها والتطبيق مفتوح
+let marketWas = marketIsOpen();
+setInterval(() => { if (marketIsOpen() !== marketWas){ marketWas = !marketWas; renderAll(); } }, 60000);
 function quote(row, cur, byRegion){
   const p = priceOf(row, cur), t = updatedOf(row, cur);
   return el("a", {className: "quote", href: "#chart/" + encodeURIComponent(row.id) + "/" + cur},
