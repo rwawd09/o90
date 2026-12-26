@@ -65,6 +65,8 @@ def parse(payload):
     names = {"US_DOLLAR": "USD", "EURO": "EUR", "TURKISH_LIRA": "TRY", "SAUDI_RIYAL": "SAR",
              "UAE_DIRHAM": "AED", "KUWAITI_DINAR": "KWD", "EGYPTIAN_POUND": "EGP", "JORDANIAN_DINAR": "JOD"}
     for row in walk(payload):
+        # لا تسمح بتسرّب رمز العملة من السجل السابق إلى السجل الحالي.
+        key = None
         for field in ("code", "symbol", "name", "slug"):
             code = str(row.get(field) or "").upper().replace("-", "_").replace(" ", "_")
             key = CURRENCIES.get(names.get(code, code))
@@ -126,7 +128,7 @@ def main():
     with urllib.request.urlopen(request, timeout=30) as response:
         payload = json.load(response)
     cities, stamp = parse(payload)
-    if "usd" not in cities.get("damascus", {}):
+    if not cities or "usd" not in cities.get("damascus", {}):
         # نطبع بداية الرد للمساعدة في التشخيص (أسعار عامة، دون المفتاح)
         sys.exit("لم أجد سعر الدولار. بداية الرد: %s" % json.dumps(payload, ensure_ascii=False)[:1500])
     try:
